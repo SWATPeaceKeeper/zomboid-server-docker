@@ -9,6 +9,14 @@ Versions describe **this wrapper**, not the Project Zomboid version it runs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Renovate no longer moves the SteamCMD jobs to `ubuntu-26.04`.** It treated
+  the `ubuntu-24.04` pin from 2.0.5 as an outdated runner and proposed the
+  major update, which would have broken the smoke tests again. A package rule
+  holds the runner until the 26.04 image ships Docker 29.4.3 or later; it goes
+  together with the pins.
+
 ## [2.0.5] - 2026-11-19
 
 ### Fixed
