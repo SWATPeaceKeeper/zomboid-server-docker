@@ -5,7 +5,28 @@ name: Release
   push:
     branches: [main]
     tags: ["v*"]
+  # The weekly refresh. A release freezes the base packages of the day it was
+  # built, and the nightly scan in scan-published.yml has turned red every few
+  # weeks since on a CVE that Debian or Ubuntu had already fixed. A refresh
+  # rebuilds the newest release tag, which picks up those fixes through the
+  # build-time `apt-get upgrade`, and moves only the tags that promise "newest":
+  # `latest`, `<major>.<minor>`, `<major>` and `weekly`. The exact `<version>`
+  # tag is never rebuilt - the README promises it holds no surprises. Each
+  # refresh also gets its own frozen `<version>-<YYYYMMDD>` tag, so a refreshed
+  # image can be pinned and compared like any release.
+  #
+  # Monday 04:00: after the weekly Test (03:00) has started, and before the
+  # nightly scan (05:00), which then checks the image this run just pushed.
+  # scan-published.yml also starts a refresh on any night its scan fails, so a
+  # CVE does not wait for Monday.
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      refresh:
+        description: "Rebuild the newest release tag instead of this commit"
+        type: boolean
+        default: false
 
 # Queued, never cancelled — `cancel-in-progress: false` is deliberate. The three
 # images are pushed by three matrix jobs of very different sizes, so a run killed
@@ -13,8 +34,15 @@ name: Release
 # built from one commit. Serialising also stops two pushes in quick succession
 # from racing for the same tag, where the slower build wins and the newer commit
 # loses.
+#
+# A refresh gets a group of its own. Its ref is main, and GitHub keeps only one
+# waiting run per group: a refresh queued behind a push to main would replace
+# the push run already waiting there, and that commit would never get its
+# `edge` and `sha-<commit>`. Two refreshes replacing each other lose nothing.
 concurrency:
-  group: "${{ github.workflow }}-${{ github.ref }}"
+  group: >-
+    ${{ github.workflow }}-${{
+    (github.event_name == 'schedule' || inputs.refresh) && 'refresh' || github.ref }}
   cancel-in-progress: false
 
 # Granted per job rather than here: only `publish` needs to write packages, and
@@ -23,8 +51,72 @@ permissions:
   contents: read
 
 jobs:
+  # Decides what this run builds. A push, or a manual run without `refresh`,
+  # builds the commit it was started for, exactly as before the refresh existed.
+  # A refresh builds the newest release tag instead, so its outputs name that
+  # tag, the date tag the refresh will push, and the tag verify-published boots.
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      refresh: ${{ steps.mode.outputs.refresh }}
+      ref: ${{ steps.mode.outputs.ref }}
+      tag: ${{ steps.mode.outputs.tag }}
+      dated: ${{ steps.mode.outputs.dated }}
+      verify-tag: ${{ steps.mode.outputs.verify-tag }}
+    steps:
+      - name: Choose what to build
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REFRESH_INPUT: ${{ inputs.refresh }}
+        run: |
+          if [ "${EVENT}" != "schedule" ] && [ "${REFRESH_INPUT}" != "true" ]; then
+            {
+              echo "refresh=false"
+              echo "ref="
+              echo "tag="
+              echo "dated="
+              echo "verify-tag=sha-${GITHUB_SHA}"
+            } >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # A refresh moves `latest`. Started from any other branch it would
+          # publish that branch's workflow code under the release's name.
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::A refresh runs from main only, not from ${GITHUB_REF}." >&2
+            exit 1
+          fi
+
+          # Plain releases only: a pre-release must never become `latest`. The
+          # `|| true` lets an empty result reach the error below instead of
+          # ending the step through pipefail without a word. Asked from the
+          # remote rather than a checkout, which would fetch the whole history
+          # on every push just for this. publish asks again right before it
+          # pushes; keep the two pipelines identical.
+          tag="$(git ls-remote --tags --refs "https://github.com/${GITHUB_REPOSITORY}.git" 'v*' \
+            | sed 's|.*refs/tags/||' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | sed -n '$p')"
+          if [ -z "${tag}" ]; then
+            echo "::error::No release tag (vX.Y.Z) found, so there is nothing to refresh." >&2
+            exit 1
+          fi
+          dated="${tag#v}-$(date -u +%Y%m%d)"
+          echo "Refreshing ${tag} as ${dated}"
+          {
+            echo "refresh=true"
+            echo "ref=refs/tags/${tag}"
+            echo "tag=${tag}"
+            echo "dated=${dated}"
+            echo "verify-tag=${dated}"
+          } >>"${GITHUB_OUTPUT}"
+
   publish:
     runs-on: ubuntu-latest
+    needs: resolve
     timeout-minutes: 30
     permissions:
       contents: read
@@ -40,13 +132,59 @@ jobs:
           - image: zomboid-server-docker-exporter
             dockerfile: Dockerfile.exporter
     steps:
+      # An empty ref is the commit the run was started for; a refresh sets the
+      # release tag, so the Dockerfiles built are the released ones.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.resolve.outputs.ref }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The date tag is a promise that it never moves. The weekly run and a
+      # scan-triggered one can land on the same day, so the second one leaves
+      # an image alone whose date tag already exists - before building, so it
+      # costs seconds. Anything other than "not found" is a failure, not a
+      # reason to push: a registry that cannot be asked would otherwise get its
+      # frozen tags overwritten.
+      #
+      # An existing image still goes on to be signed, by the digest found here.
+      # Otherwise a re-run of a refresh whose push worked but whose signing
+      # failed would skip everything, turn green, and leave `latest` unsigned.
+      - name: Check whether this refresh was already pushed
+        id: exists
+        if: needs.resolve.outputs.refresh == 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+          DATED: ${{ needs.resolve.outputs.dated }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
+          ref="ghcr.io/${owner}/${IMAGE}:${DATED}"
+          if out="$(docker buildx imagetools inspect "${ref}" 2>&1)"; then
+            digest="$(docker buildx imagetools inspect "${ref}" --format '{{json .Manifest}}' \
+              | jq -r .digest)"
+            echo "${ref} already exists (${digest}); not rebuilding it."
+            {
+              echo "skip=true"
+              echo "digest=${digest}"
+            } >>"${GITHUB_OUTPUT}"
+          elif grep -qiE 'not found|manifest unknown' <<<"${out}"; then
+            echo "skip=false" >>"${GITHUB_OUTPUT}"
+          else
+            echo "${out}" >&2
+            echo "::error::Could not ask the registry whether ${ref} exists." >&2
+            exit 1
+          fi
+
       - name: Build for scanning
+        if: steps.exists.outputs.skip != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
@@ -57,6 +195,7 @@ jobs:
       # No continue-on-error here on purpose: a scanner that is allowed to fail
       # looks exactly the same when it is broken as when it finds nothing.
       - name: Scan with Trivy
+        if: steps.exists.outputs.skip != 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: scan-target:${{ matrix.image }}
@@ -64,14 +203,9 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Derive tags
         id: meta
+        if: needs.resolve.outputs.refresh != 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
@@ -90,19 +224,64 @@ jobs:
             org.opencontainers.image.version={{tag}}
             org.opencontainers.image.revision={{sha}}
 
+      # A step of its own rather than `enable=` conditions in the one above, so
+      # the release path stays exactly what it was. Deliberately missing here:
+      # the exact `<version>` (frozen by promise), `edge` (that is main, and a
+      # scheduled run's ref is main too) and `sha-<commit>` (that names one
+      # build of one commit; a rebuild would silently replace it).
+      #
+      # `context: git` takes the commit from the checked-out tag. The default
+      # takes it from the event, which for a scheduled run is the head of main,
+      # and the revision label would name a commit that was never built.
+      - name: Derive refresh tags
+        id: meta-refresh
+        if: needs.resolve.outputs.refresh == 'true' && steps.exists.outputs.skip != 'true'
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          context: git
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.resolve.outputs.tag }}
+            type=semver,pattern={{major}},value=${{ needs.resolve.outputs.tag }}
+            type=raw,value=latest
+            type=raw,value=weekly
+            type=raw,value=${{ needs.resolve.outputs.dated }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.resolve.outputs.dated }}
+            org.opencontainers.image.revision={{sha}}
+
+      # A release can land while a refresh is building. Pushing now would move
+      # `latest` back to the release before it, and nothing would notice until
+      # the next Monday. Same pipeline as in resolve.
+      - name: Check the release is still the newest
+        if: needs.resolve.outputs.refresh == 'true' && steps.exists.outputs.skip != 'true'
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          newest="$(git ls-remote --tags --refs "https://github.com/${GITHUB_REPOSITORY}.git" 'v*' \
+            | sed 's|.*refs/tags/||' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | sed -n '$p')"
+          if [ "${newest}" != "${TAG}" ]; then
+            echo "::error::${newest} was released while this refresh of ${TAG} ran; not pushing." >&2
+            exit 1
+          fi
+
       # The OCI labels record where an image came from, but a label is a string
       # anybody can write. provenance records how it was built, signed by the
       # runner's identity; sbom attaches the package list as SPDX, so a CVE
       # question can be answered without pulling the image apart.
       - name: Build and push
         id: build
+        if: steps.exists.outputs.skip != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags || steps.meta-refresh.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels || steps.meta-refresh.outputs.labels }}
           provenance: mode=max
           sbom: true
 
@@ -117,7 +296,7 @@ jobs:
       - name: Sign the pushed image
         env:
           IMAGE: ${{ matrix.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest || steps.exists.outputs.digest }}
           OWNER: ${{ github.repository_owner }}
         run: |
           owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
@@ -126,20 +305,24 @@ jobs:
   # The smoke test in test.yml builds its own image. That comes from the same
   # source but is a different build, so without this job nobody ever starts the
   # artefact people actually pull. This one pulls the pushed image by its commit
-  # digest tag and runs the same end-to-end check against it.
+  # digest tag - or, after a refresh, by its date tag - and runs the same
+  # end-to-end check against it.
   verify-published:
     # ubuntu-24.04 rather than ubuntu-latest, because Docker 29.4.2 on the 26.04
     # image breaks SteamCMD. See the smoke job in test.yml.
     runs-on: ubuntu-24.04
-    needs: publish
+    needs: [resolve, publish]
     timeout-minutes: 60
     permissions:
       contents: read
       packages: read  # pulls back the image just published, to boot it
     steps:
+      # The smoke test of the release being refreshed, not of main: main may
+      # already test behaviour that release does not have.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.resolve.outputs.ref }}
 
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
@@ -157,9 +340,10 @@ jobs:
         env:
           SMOKE_SKIP_BUILD: "true"
           SMOKE_TIMEOUT: "2400"
+          VERIFY_TAG: ${{ needs.resolve.outputs.verify-tag }}
         run: |
           owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          export SMOKE_IMAGE="ghcr.io/${owner}/zomboid-server-docker:sha-${GITHUB_SHA}"
+          export SMOKE_IMAGE="ghcr.io/${owner}/zomboid-server-docker:${VERIFY_TAG}"
           echo "Verifying ${SMOKE_IMAGE}"
           ./tests/smoke.sh
 

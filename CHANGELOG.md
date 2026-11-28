@@ -9,6 +9,21 @@ Versions describe **this wrapper**, not the Project Zomboid version it runs.
 
 ## [Unreleased]
 
+### Added
+
+- **The newest release is refreshed weekly.** Each release froze the base
+  packages of its build day, and the nightly scan of `latest` kept turning red
+  on Debian or Ubuntu CVEs that were already fixed. It has been red since
+  2026-11-23 on krb5 and zstd, which only a rebuild fixes. Until now, every such
+  case needed a patch release. The release workflow now rebuilds the newest
+  release tag every Monday, and `scan-published.yml` starts the same rebuild on
+  any night its scan fails. A refresh passes the same Trivy gate, signature and
+  `verify-published` boot as a release and moves `latest`, `weekly` and that
+  release's `<major>.<minor>` and `<major>`. Each refresh also gets a frozen
+  `<version>-<YYYYMMDD>` tag. The exact `<version>` tag is never rebuilt, a
+  date tag that already exists is not rebuilt either, and a refresh that a newer
+  release overtook while it was building does not push.
+
 ### Fixed
 
 - **Renovate no longer moves the SteamCMD jobs to `ubuntu-26.04`.** It treated

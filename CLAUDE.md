@@ -167,3 +167,8 @@ If the work was AI-assisted, follow [AI-POLICY.md](AI-POLICY.md).
 - **Single-file bind mounts hang on the inode.** This is why `ini_set` copies
   content instead of renaming a temp file into place.
 - **A Build 41 world cannot be loaded by Build 42**, or the other way round.
+- **The weekly refresh runs `main`'s `release.yml` against the newest release
+  tag's source.** A workflow change that assumes something only `main` has (a
+  new Dockerfile, a renamed script) breaks the refresh until the next release
+  carries it. Never add the exact `<version>` tag or `sha-<commit>` to the
+  refresh tags: the README promises both never move.
