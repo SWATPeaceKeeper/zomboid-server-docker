@@ -76,3 +76,28 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
+  # A red scan of `latest` almost always means a base package with a fix that
+  # simply was not out yet when the image was built, and a rebuild is all it
+  # takes. So the night it turns red, this starts the refresh in release.yml
+  # instead of waiting for Monday's.
+  #
+  # A finding a rebuild cannot fix - the Go standard library is pinned by the
+  # golang digest, not upgraded by apt - also fails the refresh, at its own
+  # Trivy step before anything is pushed. That is the sign a release is needed.
+  #
+  # Nightly runs only: a manual scan is for looking, not for publishing.
+  # GITHUB_TOKEN may start a workflow_dispatch run; it is the documented
+  # exception to "events from GITHUB_TOKEN start no workflows".
+  refresh:
+    needs: scan
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # starts release.yml through workflow_dispatch
+    steps:
+      - name: Start a refresh of the published images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --repo "${GITHUB_REPOSITORY}" --ref main -f refresh=true

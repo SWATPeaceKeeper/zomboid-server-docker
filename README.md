@@ -611,12 +611,26 @@ More, with commands: [`docs/runbook.md`](docs/runbook.md).
 
 | Tag | Meaning | Use it when |
 |---|---|---|
-| `2.0.1` | An exact release | You want a specific version and no surprises |
-| `2.0` | Newest patch of that minor | You want fixes but no new behaviour |
-| `2` | Newest release of that major | You accept new features, not breaking changes |
-| `latest` | Newest release | You want the current version |
+| `2.0.1` | An exact release, as built on release day | You want a specific version and no surprises |
+| `2.0.1-20261130` | That release, rebuilt on that date with the base packages of the day | You want security fixes, pinned |
+| `2.0` | Newest patch of that minor, refreshed weekly while it is the newest minor | You want fixes but no new behaviour |
+| `2` | Newest release of that major, refreshed weekly while it is the newest major | You accept new features, not breaking changes |
+| `latest` | Newest release, refreshed weekly | You want the current version |
+| `weekly` | Same image as `latest` | You want a name that says it moves |
 | `edge` | Current `main` | You are testing unreleased changes |
 | `sha-<commit>` | One exact commit | You need to pin something down precisely |
+
+**Refreshes.** A release freezes the Debian and Ubuntu packages of the day it
+was built, and fixes for those keep arriving afterwards. Every Monday, and on
+any night the scan of `latest` fails, the newest release is rebuilt from its own
+tag and passes the same scan, signature and end-to-end check as a release. The
+rebuild moves `latest`, `weekly` and that release's `2.0` and `2`, and gets a
+dated tag of its own. It never touches the exact version tag, so `2.0.1` stays
+the image of release day. Only the newest release is refreshed: once 2.1.0
+exists, `2.0` stays where its last refresh left it. A refresh changes packages,
+never what this wrapper does, which is why it gets no CHANGELOG entry. A fix in
+the Go standard library still needs a release, because Go is pinned in the
+source.
 
 Versions follow [semantic versioning](https://semver.org/), applied to **this
 wrapper**, not to Project Zomboid:
@@ -646,10 +660,11 @@ cosign verify ghcr.io/swatpeacekeeper/zomboid-server-docker:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-**Which images carry it:** everything from 2.0.0 onwards, plus `edge` and
-`sha-<commit>`. Releases before that — 1.2.1 and older — were built by a pipeline
-that did not sign, so `cosign verify` on those answers `no signatures found`,
-because there is nothing to find rather than because something is wrong.
+**Which images carry it:** everything from 2.0.0 onwards, plus `edge`,
+`sha-<commit>` and every refresh. Releases before that — 1.2.1 and older — were
+built by a pipeline that did not sign, so `cosign verify` on those answers
+`no signatures found`, because there is nothing to find rather than because
+something is wrong.
 
 The attestations, including the SBOM:
 
