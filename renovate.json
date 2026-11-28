@@ -18,6 +18,12 @@
       "groupName": "github actions"
     },
     {
+      "description": "Hold the GitHub-hosted runner on ubuntu-24.04. The ubuntu-26.04 image ships Docker 29.4.2, whose default seccomp profile blocks the 32-bit socketcall(2), so SteamCMD cannot open a socket and the smoke tests die with 'Steamcmd needs to be online to update'. Remove this rule together with the runs-on pins in test.yml and release.yml once the 26.04 image ships Docker 29.4.3 or later (actions/runner-images#15205)",
+      "matchDatasources": ["github-runners"],
+      "matchPackageNames": ["ubuntu"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["dockerfile", "docker-compose"],
       "groupName": "container images"
     },
