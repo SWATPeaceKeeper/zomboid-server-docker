@@ -654,6 +654,10 @@ and an SBOM. The signature is keyless: it is bound to this repository's workflow
 identity and recorded in the public transparency log, which is why the command
 below asks who signed rather than for a key.
 
+It needs **cosign v3 or later.** The pipeline signs with cosign v3, which stores
+the signature in a format cosign v2 does not look for, so cosign v2 answers
+`no signatures found` even for a correctly signed image.
+
 ```bash
 cosign verify ghcr.io/swatpeacekeeper/zomboid-server-docker:latest \
   --certificate-identity-regexp '^https://github\.com/SWATPeaceKeeper/zomboid-server-docker/' \
@@ -666,13 +670,20 @@ built by a pipeline that did not sign, so `cosign verify` on those answers
 `no signatures found`, because there is nothing to find rather than because
 something is wrong.
 
-The attestations, including the SBOM:
+The SBOM (SPDX) and the build provenance (SLSA) are attached by BuildKit, not
+by cosign, so `cosign download attestation` does not return them. Read them from
+the registry instead:
 
 ```bash
-cosign download attestation ghcr.io/swatpeacekeeper/zomboid-server-docker:latest
+docker buildx imagetools inspect ghcr.io/swatpeacekeeper/zomboid-server-docker:latest \
+  --format '{{ json .SBOM }}'
 docker buildx imagetools inspect ghcr.io/swatpeacekeeper/zomboid-server-docker:latest \
   --format '{{ json .Provenance }}'
 ```
+
+They need no signature of their own: the signed digest is that of the image
+index, and the index names the attestation manifest by its digest, so a valid
+signature covers both.
 
 None of this is required in order to run the images. It is here so that "it
 comes from this repository" is something the registry can prove rather than

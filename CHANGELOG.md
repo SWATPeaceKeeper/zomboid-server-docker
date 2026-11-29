@@ -31,6 +31,13 @@ Versions describe **this wrapper**, not the Project Zomboid version it runs.
   major update, which would have broken the smoke tests again. A package rule
   holds the runner until the 26.04 image ships Docker 29.4.3 or later; it goes
   together with the pins.
+- **The README's verification commands work as written.** It did not say that
+  `cosign verify` needs cosign v3: the pipeline signs with v3, and cosign v2
+  reports `no signatures found` for every signed release from 2.0.0 on. Its
+  `cosign download attestation` line never returned the SBOM, because BuildKit
+  attaches the SBOM and provenance, not cosign; with v2 the command fails, and
+  with v3 it returns only the signature. The README now reads both through
+  `docker buildx imagetools inspect`.
 
 ## [2.0.5] - 2026-11-19
 
