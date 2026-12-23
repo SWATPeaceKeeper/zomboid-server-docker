@@ -9,6 +9,8 @@ Versions describe **this wrapper**, not the Project Zomboid version it runs.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 ### Added
 
 - **The newest release is refreshed weekly.** Each release froze the base
@@ -426,7 +428,8 @@ nightly.
   HIGH/CRITICAL advisories that no base image update can remove. Both images now
   scan clean.
 
-[Unreleased]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.0.5...HEAD
+[Unreleased]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.0.5...v2.1.0
 [2.0.5]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/SWATPeaceKeeper/zomboid-server-docker/compare/v2.0.2...v2.0.3
