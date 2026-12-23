@@ -26,6 +26,14 @@ Versions describe **this wrapper**, not the Project Zomboid version it runs.
 
 ### Fixed
 
+- **All three images are built with Go 1.27.5.** The `rcon` binary in the server
+  and backup images and the exporter were compiled with Go 1.27.4. The nightly
+  scan of the published images has been red since 2026-12-17 on six HIGH
+  findings in its standard library (CVE-2026-97044, CVE-2026-97047 to
+  CVE-2026-97050, CVE-2026-97053), and govulncheck fails every lint run on
+  GO-2026-7038 and GO-2026-7052. The refresh cannot clear this: it rebuilds the
+  release tag, whose Go is pinned by digest. The rebuild also picks up the
+  patched shadow-utils (CVE-2026-150246) in the server and backup images.
 - **Renovate no longer moves the SteamCMD jobs to `ubuntu-26.04`.** It treated
   the `ubuntu-24.04` pin from 2.0.5 as an outdated runner and proposed the
   major update, which would have broken the smoke tests again. A package rule
