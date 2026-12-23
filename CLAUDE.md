@@ -87,7 +87,7 @@ Go tests, through the same pinned toolchain CI and the release build use:
 
 ```bash
 docker run --rm -v "${PWD}/exporter:/src" -w /src \
-  golang:1.27-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d \
+  golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 \
   go test ./...
 ```
 
@@ -109,7 +109,7 @@ yamllint -c .yamllint .
 zizmor --persona=regular .github/workflows/
 ./tests/check-lint-versions.sh   # enforces non-negotiable 8, below
 docker run --rm -v "${PWD}/exporter:/src" -w /src \
-  golang:1.27-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d \
+  golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 \
   sh -c 'go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...'
 ```
 
