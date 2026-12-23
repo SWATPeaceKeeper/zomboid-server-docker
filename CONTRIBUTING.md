@@ -96,7 +96,7 @@ zizmor --persona=regular .github/workflows/
 ./tests/check-lint-versions.sh
 docker run --rm -v "${PWD}/exporter:/src" -w /src \
   golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 \
-  sh -c 'go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...'
+  sh -c 'go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && govulncheck ./...'
 ```
 
 Zero warnings. If one genuinely cannot be fixed, add an inline ignore with a
