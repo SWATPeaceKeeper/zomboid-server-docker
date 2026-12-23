@@ -21,9 +21,9 @@ permissions:
 # linter that reports differently locally than in CI turns every finding into an
 # argument about which run to believe.
 env:
-  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.11.0
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.12.0
   SHFMT_IMAGE: mvdan/shfmt:v3.14.0-alpine
-  HADOLINT_IMAGE: hadolint/hadolint:v2.15.1
+  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1
   YAMLLINT_VERSION: 1.38.0
   ZIZMOR_VERSION: 1.30.0
   GO_IMAGE: golang:1.27-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d
